@@ -13,7 +13,7 @@ import subprocess
 import sys
 import tarfile
 
-VERSION='0.1.0-beta.23'
+VERSION='0.1.0-beta.24'
 
 def image_boot_cmdline(text, *, shared_sd):
  # Raspberry Pi OS handles `resize` in the initramfs, before our first-boot

@@ -22,7 +22,7 @@ Use a spare SD card: writing the image erases the card you choose.
 ## Prepare the SD card on your computer
 
 1. Download the Pi 4/5 exFAT `.img.xz` and its `.sha256` file from the
-   [current beta release](https://github.com/photogeen/machinista/releases/tag/v0.1.0-beta.23).
+   [Pi 4/5 SD image release](https://github.com/photogeen/machinista/releases/tag/v0.1.0-beta.23).
    The public image includes Machinista Synth sounds, but no drum sample pack
    or third-party plug-ins. Private tester editions list their extras separately. The current image
    reserves 10 GiB for Linux and Machinista updates. First boot assigns the rest

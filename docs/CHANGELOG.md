@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.0-beta.24
+
+- Refresh complete Maschine MK2 screens on changes and periodically while idle.
+  Space out display reports and send pending LEDs between screens.
+- Filter brief, weak cross-trigger signals after hard Maschine MK2 pad strikes.
+  Strong second strikes can still play immediately.
+- Available in the signed Beta OTA channel. The Pi 4/5 SD image is in the Beta 23 release.
+
 ## Beta 23 Pi image refresh — system update headroom
 
 - Reserve 10 GiB for Linux and Machinista on new Pi 4/5 images. First boot uses
