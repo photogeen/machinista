@@ -6,6 +6,9 @@
 namespace maschineos {
 namespace {
 constexpr std::int64_t release_ns=8000000, retrigger_ns=25000000;
+constexpr std::int64_t cross_peak_window_ns=16000000;
+constexpr int full_mk2_strong_attack=1800;
+constexpr int full_mk2_cross_percent=35;
 std::int64_t now_ns() { return std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
 }
 void MikroMk1Decoder::set_pad_sensitivity(int value) {
@@ -73,34 +76,51 @@ bool MikroMk1Decoder::decode(std::span<const std::uint8_t> data,
             // still rise above this floor; never latch it as a blocked contact.
             std::array<int,16> cross_floor{};
             std::array<unsigned,16> other_sources{};
-            if(mikro_mk2_) {
+            if(mikro_mk2_ || maschine_mk2_) {
                 for(unsigned index=0;index<16;++index) {
                     const unsigned offset=1+scan*32+index*2;
                     const unsigned channel=data[offset+1]>>4;
                     const int value=data[offset]|((data[offset+1]&15)<<8);
-                    if(value>=scan_peaks_[channel] || timestamp_ns-scan_peak_at_[channel]>=16000000) {
+                    if(value>=scan_peaks_[channel] || timestamp_ns-scan_peak_at_[channel]>=cross_peak_window_ns) {
                         scan_peaks_[channel]=value;scan_peak_at_[channel]=timestamp_ns;
                     }
                 }
                 for(unsigned channel=0;channel<16;++channel) {
                     int other=0;
-                    for(unsigned c=0;c<16;++c)if(c!=channel && scan_peaks_[c]>other) {
+                    for(unsigned c=0;c<16;++c) {
+                        if(c==channel || scan_peaks_[c]<=other)continue;
+                        // A sustained hold must not suppress a new strike on another MK2 pad.
+                        if(maschine_mk2_ && held_[c] && timestamp_ns-last_on_[c]>=cross_peak_window_ns)continue;
                         other=scan_peaks_[c];other_sources[channel]=c;
                     }
-                    if(other>=1000)cross_floor[channel]=int(std::ceil(other*std::clamp(.35*sensitivity_scale_,.15,.70)));
+                    if(mikro_mk2_ && other>=1000)
+                        cross_floor[channel]=int(std::ceil(other*std::clamp(.35*sensitivity_scale_,.15,.70)));
+                    else if(maschine_mk2_ && other>=full_mk2_strong_attack)
+                        cross_floor[channel]=(other*full_mk2_cross_percent+99)/100;
                 }
             }
             for (unsigned index = 0; index < 16; ++index) {
                 const unsigned offset = 1 + scan * 32 + index * 2;
                 const unsigned channel = data[offset + 1] >> 4;
                 const int pressure = data[offset] | ((data[offset + 1] & 0x0f) << 8);
-                if(mikro_mk2_ && pressure<=60)attack_pending_[channel]=false;
+                if(pressure<=60) {
+                    if(mikro_mk2_)attack_pending_[channel]=false;
+                    if(maschine_mk2_)suppressed_peaks_[channel]=0;
+                }
                 if(pressure<=60 && (held_[channel] || blocked_[channel] || contact_floor_[channel])) {
                     // A falling pressure spike is not yet a real release.
                     if(!releasing_[channel]) { releasing_[channel]=true;release_at_[channel]=timestamp_ns; }
                 } else if(pressure>60) {
                     if(!held_[channel] && pressure<cross_floor[channel]) {
+                        if(maschine_mk2_)suppressed_peaks_[channel]=std::max(suppressed_peaks_[channel],pressure);
                         attack_pending_[channel]=false;continue;
+                    }
+                    if(maschine_mk2_ && !held_[channel] && suppressed_peaks_[channel]) {
+                        // An already rejected pulse cannot turn into a note just by
+                        // outlasting the window. A distinct rise can still play.
+                        const int peak=suppressed_peaks_[channel];
+                        if(pressure<peak+std::max(80,peak/4))continue;
+                        suppressed_peaks_[channel]=0;
                     }
                     if(mikro_mk2_ && !held_[channel]) {
                         // Chassis impulses and late coupled pads have brief,

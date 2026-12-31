@@ -14,10 +14,12 @@ int ons(const std::vector<InputEvent>& events){int n=0;for(auto e:events)if(e.ki
 int main(){
  for(int sensitivity:{25,100,200}) {
   MaschineMk2Decoder d;d.set_pad_sensitivity(sensitivity);std::vector<InputEvent> e;
-  check(d.decode(scan(2000,90),e,0));check(ons(e)==(sensitivity==200?2:1));
+  check(d.decode(scan(2000),e,0));check(ons(e)==1);
+  // A soft second strike still follows PAD SENS after the hard attack window.
+  e.clear();check(d.decode(scan(2000,90),e,20000000));check(ons(e)==(sensitivity==200?1:0));
   // Changing sensitivity while held must neither release nor retrigger it.
-  d.set_pad_sensitivity(25);e.clear();d.decode(scan(2000),e,1000000);check(ons(e)==0);
-  e.clear();d.decode(scan(0),e,2000000);d.flush(e,10000000);
+  d.set_pad_sensitivity(25);e.clear();d.decode(scan(2000,90),e,21000000);check(ons(e)==0);
+  e.clear();d.decode(scan(0),e,22000000);d.flush(e,30000000);
   int off=0;for(auto x:e)if(x.kind==InputKind::PadOff)++off;check(off==(sensitivity==200?2:1));
  }
  // Measured MK2 light/normal pressure ranges must separate at low sensitivity.

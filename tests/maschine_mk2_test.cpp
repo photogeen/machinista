@@ -1,5 +1,8 @@
 #include "controller/maschine_mk2.hpp"
+#include <algorithm>
 #include <cstdio>
+#include <initializer_list>
+#include <utility>
 #include <cstdlib>
 #include <string_view>
 using namespace maschineos;
@@ -66,4 +69,43 @@ int main(){
     pressure(15,0,390);events.clear();rebound.flush(events,398000000);
     pressure(15,120,410);CHECK(count(InputKind::PadOn)==0);
     pressure(15,900,411);CHECK(count(InputKind::PadOn)==1); // Rising strong contact passes.
+
+    // A hard pad 2 strike can couple into both nearby and distant pads.
+    MaschineMk2Decoder crosstalk;
+    auto scan=[&](long long ms, std::initializer_list<std::pair<unsigned,int>> values) {
+        for(unsigned pass=0;pass<2;++pass)for(unsigned channel=0;channel<16;++channel) {
+            const unsigned o=1+pass*32+channel*2;
+            pads[o]=0;pads[o+1]=channel<<4;
+        }
+        for(const auto& [channel,value]:values)for(unsigned pass=0;pass<2;++pass) {
+            const unsigned o=1+pass*32+channel*2;
+            pads[o]=value&255;pads[o+1]=(channel<<4)|(value>>8);
+        }
+        events.clear();CHECK(crosstalk.decode(pads,events,ms*1000000));
+    };
+    auto only_on=[&](unsigned channel) {
+        return count(InputKind::PadOn)==1 && std::any_of(events.begin(),events.end(),[&](const auto& event) {
+            return event.kind==InputKind::PadOn && event.control==channel;
+        });
+    };
+    scan(0,{{13,3600},{15,480},{2,335},{3,380}});
+    CHECK(only_on(13));
+    scan(4,{{13,180},{15,470},{2,340}});
+    CHECK(count(InputKind::PadOn)==0);
+    scan(20,{{13,180},{15,465}});
+    CHECK(count(InputKind::PadOn)==0); // A weak pulse does not become a note on expiry.
+    scan(21,{{13,180},{15,1800}});
+    CHECK(only_on(15));
+    scan(24,{{13,180},{15,1900},{11,950}});
+    CHECK(only_on(11)); // Deliberate second pad.
+
+    scan(25,{{13,180},{15,2000}});
+    // A quiet scan rearms a suppressed pad. Strong held pads no longer gate
+    // softer attacks once the short cross-talk window has passed.
+    scan(50,{{13,180},{15,2000},{3,115}});
+    CHECK(only_on(3));
+    scan(60,{});
+    scan(69,{});
+    scan(100,{{15,3700},{7,650},{2,425},{3,520}});
+    CHECK(only_on(15)); // Pad 4 with weak impulses on pads 12, 15 and 16.
 }

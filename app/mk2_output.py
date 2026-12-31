@@ -10,6 +10,10 @@ import time
 from app.mk2_protocol import display_reports,send
 
 
+DISPLAY_REPORT_GAP = .001
+DISPLAY_REFRESH_INTERVAL = 2.0
+
+
 class Mk2Output:
     def __init__(self,fd,render,write=send,configure=None,settings=None):
         self.fd,self.render,self.write=fd,render,write
@@ -18,6 +22,7 @@ class Mk2Output:
         self.pending=None;self.pending_leds=None;self.closing=False;self.error=None
         self.last={};self.frames=0;self.revision=0;self.last_snapshot=None
         self.busy_since=None
+        self.refresh_at=0.0
         self.thread=threading.Thread(target=self.run,name='mk2-output',daemon=True)
         self.thread.start()
 
@@ -42,8 +47,8 @@ class Mk2Output:
             self.settings_pending=dict(values);self.condition.notify()
         return True
 
-    def changed(self,report,key):
-        if self.last.get(key)==report:return
+    def changed(self,report,key=None):
+        if key is not None and self.last.get(key)==report:return
         deadline=time.monotonic()+.25
         while True:
             try:self.write(self.fd,report);break
@@ -52,7 +57,7 @@ class Mk2Output:
                 with self.condition:
                     if self.closing:return
                     self.condition.wait(.002)
-        self.last[key]=report
+        if key is not None:self.last[key]=report
 
     def leds(self,reports):
         for report in reports:self.changed(report,(report[0],))
@@ -65,10 +70,12 @@ class Mk2Output:
                 with self.condition:
                     self.condition.wait_for(lambda:self.closing or self.pending is not None or self.pending_leds is not None or self.settings_pending is not None,timeout=.1)
                     if self.closing:return
-                    snapshot,leds,revision=self.pending,self.pending_leds,self.revision
-                    if snapshot is None and getattr(self.render,'needs_refresh',False):snapshot=self.last_snapshot
-                    self.pending=self.pending_leds=None
+                    snapshot,leds=self.pending,self.pending_leds
                     settings=self.settings_pending;self.settings_pending=None
+                    refresh=time.monotonic()>=self.refresh_at or settings is not None
+                    if snapshot is None and (refresh or getattr(self.render,'needs_refresh',False)):
+                        snapshot=self.last_snapshot
+                    self.pending=self.pending_leds=None
                 self.busy_since=time.monotonic()
                 try:
                     if settings is not None:self.hardware_values=self.configure(self.fd,settings)
@@ -76,19 +83,20 @@ class Mk2Output:
                     if snapshot is None:continue
                     left,right=self.render(snapshot)
                     for display,pixels in enumerate((left,right)):
-                        if bytes(pixels)==self.last.get(('pixels',display)):continue
-                        for index,report in enumerate(display_reports(pixels,display)):
+                        pixels=bytes(pixels)
+                        if not refresh and pixels==self.last.get(('pixels',display)):continue
+                        for report in display_reports(pixels,display):
                             with self.condition:
                                 if self.closing:return
-                                # Finish this bounded frame even if newer state arrives.
-                                # Otherwise continuous updates can starve every chunk.
-                                leds=self.pending_leds;self.pending_leds=None
-                            if leds is not None:self.leds(leds)
-                            self.changed(report,(report[0],index))
-                        else:
-                            self.last['pixels',display]=bytes(pixels)
-                            continue
-                        break
+                            self.changed(report)
+                            # Space out USB reports on the output worker and finish
+                            # the whole screen before writing pending LEDs.
+                            time.sleep(DISPLAY_REPORT_GAP)
+                        self.last['pixels',display]=pixels
+                        with self.condition:
+                            leds=self.pending_leds;self.pending_leds=None
+                        if leds is not None:self.leds(leds)
+                    if refresh:self.refresh_at=time.monotonic()+DISPLAY_REFRESH_INTERVAL
                     self.frames+=1
                 finally:self.busy_since=None
         except Exception as error:

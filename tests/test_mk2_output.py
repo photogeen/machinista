@@ -1,6 +1,7 @@
 import errno
 import threading
 import unittest
+from unittest.mock import patch
 from app.mk2_output import Mk2Output
 from app.mk2_protocol import led_reports
 
@@ -20,20 +21,50 @@ class Mk2OutputTests(unittest.TestCase):
         rendered.clear();worker.submit(pixels)
         worker.close();self.assertEqual(len(writes),16);self.assertEqual(len(threads),1)
 
-    def test_pending_frames_coalesce_and_leds_can_arrive_during_screen_writes(self):
+    def test_pending_frames_coalesce_and_leds_wait_for_the_complete_screen(self):
         entered=threading.Event();release=threading.Event();latest=threading.Event();writes=[];seen=[]
         def write(fd,report):
             writes.append(report)
             if len(writes)==1:entered.set();release.wait(2)
-            if report[0]==0xe1 and report[3]==56:latest.set()
+            if report[0]==0xe0 and report[3]==56 and any(report[9:]):latest.set()
         def render(snapshot):seen.append(snapshot);return bytes([snapshot])*16384,bytes(16384)
         worker=Mk2Output(3,render,write);self.addCleanup(worker.close)
         worker.submit(0);self.assertTrue(entered.wait(2))
         for value in range(1,11):worker.submit(value)
         worker.submit_leds(led_reports({'PLAY':80}));release.set()
         self.assertTrue(latest.wait(2));worker.close()
-        self.assertEqual(seen,[0,10]);self.assertEqual(writes[1][0],0x82)
+        self.assertEqual(seen,[0,10]);self.assertEqual([r[0] for r in writes[:8]],[0xe0]*8)
+        self.assertEqual(writes[8][0],0x82)
         self.assertIsNone(worker.error)
+
+    def test_partial_pixel_change_resends_all_rows_of_that_display(self):
+        initialized=threading.Event();updated=threading.Event();writes=[]
+        def write(fd,report):
+            writes.append(report)
+            if len(writes)==16:initialized.set()
+            if len(writes)==24:updated.set()
+        worker=Mk2Output(3,lambda pixels:(pixels,bytes(16384)),write)
+        self.addCleanup(worker.close)
+        worker.submit(bytes(16384))
+        self.assertTrue(initialized.wait(2))
+        worker.submit(bytes([1])+bytes(16383))
+        self.assertTrue(updated.wait(2))
+        worker.close()
+        self.assertEqual([(r[0],r[3]) for r in writes[16:]],[(0xe0,row) for row in range(0,64,8)])
+
+    def test_idle_image_is_replayed_without_a_new_snapshot(self):
+        recovered=threading.Event();writes=[];hardware={}
+        def write(fd,report):
+            writes.append(report)
+            if len(writes)!=3:hardware[report[0],report[3]]=report[9:]
+            if len(hardware)==16:recovered.set()
+        with patch('app.mk2_output.DISPLAY_REFRESH_INTERVAL',.04):
+            worker=Mk2Output(3,lambda pixels:(pixels,pixels),write)
+            self.addCleanup(worker.close)
+            worker.submit(bytes([1])*16384)
+            self.assertTrue(recovered.wait(2))
+            worker.close()
+        self.assertEqual(hardware[0xe0,16],bytes([255])*256)
 
     def test_updates_during_render_do_not_starve_current_frame(self):
         entered=threading.Event();release=threading.Event();done=threading.Event();writes=[]
