@@ -1,15 +1,15 @@
 {
   "schema": 1,
   "channel": "beta",
-  "version": "0.1.0-beta.23",
+  "version": "0.1.0-beta.24",
   "minimum_version": "0.1.0-beta.8",
   "os_codename": "trixie",
   "architecture": "arm64",
   "hardware_profile": "standard",
-  "notes": "External synth MIDI Program Change and project recall, continuous scene playback with Retrigger off, and Song Insert after the selection.",
+  "notes": "Maschine MK2 display recovery and filtering for weak cross-trigger signals after hard pad strikes.",
   "artifact": {
-    "url": "https://github.com/photogeen/machinista/releases/download/v0.1.0-beta.23/machinista-0.1.0-beta.23-arm64.tar.gz",
-    "size": 45261027,
-    "sha256": "cff45869d1b4f46a24b99927cf5a7361ffe9e343fddd3cde9f557b556b4e8df0"
+    "url": "https://github.com/photogeen/machinista/releases/download/v0.1.0-beta.24/machinista-0.1.0-beta.24-arm64.tar.gz",
+    "size": 45260045,
+    "sha256": "a0c309d82c778b41cbe7a590c645732f76887a62d3ce52275951a37b344f50cf"
   }
 }
