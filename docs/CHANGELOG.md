@@ -6,7 +6,8 @@
   Space out display reports and send pending LEDs between screens.
 - Filter brief, weak cross-trigger signals after hard Maschine MK2 pad strikes.
   Strong second strikes can still play immediately.
-- Available in the signed Beta OTA channel. The Pi 4/5 SD image is in the Beta 23 release.
+- The Pi 4/5 SD image includes a fix for the updater handshake on shared exFAT storage.
+  Existing cards with the old helper can use the one-time updater repair in the Beta 24 release.
 
 ## Beta 23 Pi image refresh — system update headroom
 

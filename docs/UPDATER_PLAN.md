@@ -127,3 +127,26 @@ as /etc/machinista/update-public.pem. The private signing key stays outside the
 public export. Beta carries signed ARM64 packages; Release carries a signed empty
 feed until a stable release exists. Empty feeds cannot install files. Each check
 verifies the signature before accepting either kind of feed.
+
+### Repairing the Beta 23 shared-storage handshake
+
+On standard Pi images with a separate exFAT data partition, the Sound runtime
+listens in `cache` while the old system updater helper looks in `samples`.
+The update can stop at 20% with a `runuser` error, before the application
+is stopped or any packages are installed. The Beta 24 Pi 4/5 image includes
+the corrected helper.
+
+For an existing card with this symptom, enable SSH in the WebUI and log in
+to the Pi. Download the `machinista-pi-updater-repair.py` asset from the
+[Beta 24 release](https://github.com/photogeen/machinista/releases/tag/v0.1.0-beta.24).
+Copy it to the Pi if you downloaded it on a different device. On the Pi run:
+
+```sh
+sudo python3 machinista-pi-updater-repair.py --repair-installed
+```
+
+The repair checks for the known legacy helper, keeps a backup in
+`/var/lib/machinista-updater`, and replaces only the system helper. Retry
+**System → Update → Beta → Check → Install**. The update still verifies the
+signed feed and package before installation. If it fails again, share the end
+of `sudo tail -n 60 /var/lib/machinista-updater/update.log`.
